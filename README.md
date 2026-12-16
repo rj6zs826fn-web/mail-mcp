@@ -63,13 +63,13 @@ Gemessen auf einem MacBook Air M4 mit macOS 27, 9 Konten, ~10.000 Mails, über A
 | Aktion | kalt | warm |
 |---|---|---|
 | `mail_list` (alle Posteingänge, 20 Zeilen) | ~0,5 s | ~0,11 s |
-| `mail_search` über alle Postfächer | ~1,8 s | ~1,4 s |
+| `mail_search` über alle Postfächer | ~1,9 s | ~0,25 s |
 | `mail_search` in einem Konto | – | ~0,1 s |
 | `mail_read` (normale Mail) | ~0,2 s | ~0,09 s |
 | `mail_read` (1 MB mit Bildern) | – | ~0,3 s |
 | `mail_accounts` | – | ~0,03 s |
 
-„Kalt“ heißt: Helfer startet und Konten/Postfächer werden geladen (danach 2 Minuten im Speicher). Eine Listenzeile kostet etwa 40 Tokens.
+„Kalt“ heißt: Helfer startet und Konten/Postfächer werden geladen (danach 2 Minuten im Speicher). Die Suche über alle Postfächer merkt sich Betreff, Absender und Datum je Mail (~100 Byte) und prüft pro Aufruf nur die id-Listen (~0,2 s); nur geänderte Postfächer werden neu geladen. Eine Listenzeile kostet etwa 40 Tokens.
 
 ### Grenzen
 - Keine Volltextsuche im Mailtext (wäre über Apple Events zu langsam).
@@ -77,4 +77,5 @@ Gemessen auf einem MacBook Air M4 mit macOS 27, 9 Konten, ~10.000 Mails, über A
 - Nach `move`/`trash` bekommt die Mail eine neue id.
 - Postfächer deaktivierter Konten fehlen im gemeinsamen Posteingang.
 - Nach `move`/`trash` kann die Liste kurz veraltet sein, bis Mail mit dem Server synchronisiert hat (bei IMAP auch kurz doppelte Einträge).
-- Beim Senden kann Mail den Text in der reinen Textfassung als Zitat (`> `) darstellen; die HTML-Fassung ist korrekt. Ursache noch offen.
+- Neue Mails: Mail 16 setzt per Skript gesetzten Text in einen Zitat-Block (`<blockquote type=cite>`), die reine Textfassung zeigt ihn als `> Text`. Das passiert in jeder Variante (Konstruktor, nachträglich, mit/ohne Signatur, AppleScript-Absatz) und ist per Skript nicht zu beheben; ein `mailto:`-Fenster liefert sauberen Text, ist aber nicht skriptbar (kein Senden).
+- Die Suche über alle Postfächer merkt sich gelesen/markiert 30 s; Änderungen von außen (nicht über `mail_action`, nicht ändernd die Ungelesen-Zahl) erscheinen bis dahin evtl. verzögert.

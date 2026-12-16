@@ -266,6 +266,70 @@ def sql_rows(boxes, since, unread, flagged, terms, limit):
     return (res[0][9] if res else 0), rows
 
 
+# ---------- Suche ueber alle Postfaecher mit Zwischenspeicher ----------
+
+BOX_B = 'm.accounts.byName(b[0]).mailboxes.byName(b[1])'
+_st = {}  # (Konto, Pfad) -> ((ids, ungelesen), Zeit, [gelesen, markiert])
+_idx = {}  # (Konto, Pfad) -> (ids, [[Datum ms, Absender, Betreff] je Mail]); Betreff/Absender/Datum aendern sich nie
+
+
+def cached_search(boxes, terms, since, unread, flagged, limit):
+    """Wie LIST_JS fuer 'alle Postfaecher': ein Apple Event holt nur die ids (~0,2 s); Betreff/Absender/Datum
+    kommen aus _idx, neu geholt wird nur, wo sich die id-Liste geaendert hat. Gelesen/Markiert nur fuer Treffer-Postfaecher.
+    shortcut: Speicher waechst mit dem Postfach (~100 Byte je Mail), erst bei sehr grossen Postfaechern begrenzen"""
+    ids, uc = json.loads(jxa("var F=function(a){return [].concat.apply([],a)};"
+                             "return JSON.stringify([F(m.accounts.mailboxes.messages.id()),F(m.accounts.mailboxes.unreadCount())]);"))
+    stale = [i for i, b in enumerate(boxes) if _idx.get(tuple(b), (None,))[0] != ids[i]]
+    if stale:
+        if len(stale) > 6:  # fast alles neu (kalt): ein grosser Aufruf statt vieler kleiner
+            X = "var X=m.accounts.mailboxes.messages,F=function(a){return [].concat.apply([],a)};"
+            r = json.loads(jxa(X + "return JSON.stringify([F(X.dateReceived()).map(function(a){return a.map(Number)}),F(X.sender()),F(X.subject())]);"))
+            got = {i: [r[0][i], r[1][i], r[2][i]] for i in stale}
+        else:
+            g = json.dumps([boxes[i] for i in stale])
+            r = json.loads(jxa(f"return JSON.stringify({g}.map(function(b){{var X={BOX_B}.messages;"
+                               "return [X.dateReceived().map(Number),X.sender(),X.subject()]}));"))
+            got = dict(zip(stale, r))
+        for i in stale:
+            _idx[tuple(boxes[i])] = (ids[i], [list(x) for x in zip(*got[i])])
+    hits = {}  # Postfach-Nr -> [Mail-Nr]
+    for i, b in enumerate(boxes):
+        for j, (d, se, su) in enumerate(_idx[tuple(b)][1]):
+            if d >= since and all(w in f"{su or ''} {se or ''}".lower() for w in terms):
+                hits.setdefault(i, []).append(j)
+    if not hits:
+        return 0, []
+    n = sum(map(len, hits.values()))
+    if not (unread or flagged):  # Status nur fuer die angezeigten Zeilen holen
+        top = sorted(((_idx[tuple(boxes[i])][1][j][0], i, j) for i, js in hits.items() for j in js), reverse=True)[:limit]
+        hits = {}
+        for _, i, j in top:
+            hits.setdefault(i, []).append(j)
+    now = time.time()  # Status 30 s zwischenspeichern, solange ids und Ungelesen-Zahl gleich bleiben (Markierung von aussen kann so bis 30 s veraltet sein)
+    need = [i for i in hits if not ((c := _st.get(tuple(boxes[i]))) and c[0] == (ids[i], uc[i]) and now - c[1] < 30)]
+    if len(need) > 6:
+        X = "var X=m.accounts.mailboxes.messages,F=function(a){return [].concat.apply([],a)};"
+        r = json.loads(jxa(X + "return JSON.stringify([F(X.readStatus()),F(X.flaggedStatus())]);"))
+        r = [[r[0][i], r[1][i]] for i in need]
+    elif need:
+        g = json.dumps([boxes[i] for i in need])
+        r = json.loads(jxa(f"return JSON.stringify({g}.map(function(b){{var X={BOX_B}.messages;"
+                           "return [X.readStatus(),X.flaggedStatus()]}));"))
+    for i, v in zip(need, r if need else []):
+        _st[tuple(boxes[i])] = ((ids[i], uc[i]), now, v)
+    st = {i: _st[tuple(boxes[i])][2] for i in hits}
+    rows = []
+    for i, js in hits.items():
+        for j in js:
+            rd, fl = st[i][0][j], st[i][1][j]
+            if (unread and rd) or (flagged and not fl):
+                continue
+            d, se, su = _idx[tuple(boxes[i])][1][j]
+            rows.append([boxes[i], ids[i][j], d, se or "", su or "", 0 if rd else 1, 1 if fl else 0])
+    rows.sort(key=lambda r: -r[2])
+    return (n if not (unread or flagged) else len(rows)), rows[:limit]
+
+
 # ---------- Ausgabe ----------
 
 def fmt_row(r):
@@ -282,6 +346,8 @@ def list_mails(a, default):
     terms = (a.get("query") or "").lower().split()
     limit = max(1, min(int(a.get("limit", 20)), 200))
     res = sql_rows([b for g in gs for b in g[1]], since, a.get("unread_only"), a.get("flagged_only"), terms, limit)
+    if res is None and terms and len(gs) == 1 and gs[0][2] == 3:  # Suche ueber alle Postfaecher
+        res = cached_search(gs[0][1], terms, since, a.get("unread_only"), a.get("flagged_only"), limit)
     if res is None:
         p = json.dumps({"since": since, "unread": bool(a.get("unread_only")), "flagged": bool(a.get("flagged_only")),
                         "q": terms, "limit": limit})
@@ -445,6 +511,7 @@ ACTIONS = {"mark_read": "x.readStatus=true", "mark_unread": "x.readStatus=false"
 
 def t_action(a):
     gate()
+    _st.clear()  # Status-Zwischenspeicher der Suche verwerfen
     act = a.get("action")
     if act not in ACTIONS:
         raise ToolError("action: " + " | ".join(ACTIONS))

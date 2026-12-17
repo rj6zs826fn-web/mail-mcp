@@ -96,7 +96,8 @@ def cut(v):
 
 def call(name, args, batch=False):
     """Ruft ein Werkzeug auf und protokolliert es (nie Ergebnistext, nur Laenge)."""
-    t0, err, out = time.time(), None, None
+    global CUR_TOOL
+    t0, err, out, CUR_TOOL = time.time(), None, None, name  # damit gate() den Werkzeugnamen protokolliert
     try:
         out = TOOLS[name][0](args)
         return out
@@ -109,7 +110,11 @@ def call(name, args, batch=False):
             out_chars=len(out) if isinstance(out, str) else 0, err=err, **extra)
 
 
+CUR_TOOL = None
+
+
 def gate(tool=None):
+    tool = tool or CUR_TOOL
     until = enabled_until()
     if until == float("inf"):
         if not screen_locked():

@@ -501,7 +501,7 @@ def t_compose(a):
           "P.cc.forEach(function(x){o.ccRecipients.push(m.CcRecipient({address:x}))});"
           "P.bcc.forEach(function(x){o.bccRecipients.push(m.BccRecipient({address:x}))});"
           "P.f.forEach(function(f){o.attachments.push(m.Attachment({fileName:Path(f)}))});"
-          + ("o.send();return 'gesendet';" if send else "return 'Entwurfsfenster geoeffnet, der Nutzer prueft und sendet selbst.';"))
+          + ("o.send();return 'gesendet';" if send else "return 'Entwurfsfenster geoeffnet (draft:'+o.id()+'), der Nutzer prueft und sendet selbst. Nicht mehr gebraucht: mail_action discard ids=draft:'+o.id();"))
     return jxa(js)
 
 
@@ -509,15 +509,27 @@ ACTIONS = {"mark_read": "x.readStatus=true", "mark_unread": "x.readStatus=false"
            "unflag": "x.flaggedStatus=false", "move": "m.move(x,{to:T})", "trash": "m.move(x,{to:T})"}
 
 
+def discard(ids):
+    """Schliesst eigene Entwurfsfenster (ids 'draft:N' aus mail_compose) ohne Speichern-Abfrage."""
+    nums = [int(str(i).removeprefix("draft:")) for i in ids]  # nur Zahlen in JXA, keine Einschleusung
+    res = json.loads(jxa("var r=[];" + "".join(
+        f"try{{m.outgoingMessages.byId({n}).delete();r.push('ok')}}catch(e){{r.push(String(e))}}" for n in nums)
+        + "return JSON.stringify(r);"))
+    return "\n".join(f"draft:{n}: {'verworfen' if x == 'ok' else 'FEHLER ' + x}" for n, x in zip(nums, res))
+
+
 def t_action(a):
     gate()
     _st.clear()  # Status-Zwischenspeicher der Suche verwerfen
     act = a.get("action")
-    if act not in ACTIONS:
-        raise ToolError("action: " + " | ".join(ACTIONS))
-    ids, s, js = as_list(a.get("ids") or a.get("id")), structure(), []
+    if act not in ACTIONS and act != "discard":
+        raise ToolError("action: " + " | ".join(ACTIONS) + " | discard")
+    ids, js = as_list(a.get("ids") or a.get("id")), []
     if not ids:
         raise ToolError("ids fehlt")
+    if act == "discard":
+        return discard(ids)
+    s = structure()
     for i in ids:
         acct, path, num = parse_id(i)
         t = "null"
@@ -591,9 +603,9 @@ TOOLS = {
                         "attachments": {"type": "array", "items": {"type": "string"}, "description": "Dateipfade"},
                         "send": {"type": "boolean"}})),
     "mail_action": (t_action, "Fuer ids: mark_read | mark_unread | flag | unflag | move (target = Postfach, optional target_account; "
-                              "Standard: Konto der Mail) | trash (in den Papierkorb des Kontos). Kein endgueltiges Loeschen. "
+                              "Standard: Konto der Mail) | trash (in den Papierkorb des Kontos) | discard (eigenes Entwurfsfenster 'draft:N' aus mail_compose ohne Speichern schliessen). Kein endgueltiges Loeschen. "
                               "Nach move/trash gelten die alten ids nicht mehr.",
-                    S({"ids": STR_OR_LIST, "action": {"type": "string", "enum": list(ACTIONS)},
+                    S({"ids": STR_OR_LIST, "action": {"type": "string", "enum": list(ACTIONS) + ["discard"]},
                        "target": {"type": "string"}, "target_account": {"type": "string"}}, ["ids", "action"])),
     "mail_batch": (t_batch, "Mehrere Mail-Schritte in EINEM Aufruf (spart Runden). steps=[{tool:'list',args:{unread_only:true}},"
                             "{tool:'read',args:{ids:['Konto/INBOX/123']}},{tool:'action',args:{ids:['Konto/INBOX/123'],action:'mark_read'}}]. "

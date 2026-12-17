@@ -44,7 +44,7 @@ python3 ~/mcp/mail/server.py status
 | `mail_search` | Suche in Betreff und Absender (keine Volltextsuche), Standard: alle Postfächer |
 | `mail_read` | eine oder mehrere Mails: Kopfzeilen, Anhänge, Text ohne Verlauf (`full=true` zeigt alles) |
 | `mail_compose` | neue Mail, Antwort (`reply_to_id`, `reply_all`) oder Weiterleitung (`forward_id`), Anhänge; Standard Entwurfsfenster |
-| `mail_action` | `mark_read`, `mark_unread`, `flag`, `unflag`, `move` (`target`), `trash` |
+| `mail_action` | `mark_read`, `mark_unread`, `flag`, `unflag`, `move` (`target`), `trash`, `discard` (eigenes Entwurfsfenster `draft:N` ohne Abfrage schließen) |
 
 `mailbox` kennt neben Postfachnamen/-pfaden (`Archiv`, `Auto/BMW 520d F11`) die Spezialnamen `inbox`, `sent`, `drafts`, `trash`, `junk` und `all`. Eine id sieht so aus: `iCloud/INBOX/25840` (Konto/Postfach/Nummer).
 

@@ -2,16 +2,18 @@
 """Mail-MCP: liest und bedient das echte Apple Mail (JXA ueber Swift-Helfer, optional direkt aus Mails SQLite-Index).
 
 Server (stdio, kein Netzwerk-Port):  python3 server.py
-Schalter:                            python3 server.py on [Minuten] | off | status
+Schalter:                            python3 server.py on [Minuten|always] | off | status | log [n]
 Selbsttest:                          python3 server.py selftest
 """
-import email, glob, html, json, os, re, select, sqlite3, subprocess, sys, tempfile, time
+import ctypes, ctypes.util, email, glob, html, json, os, re, select, sqlite3, subprocess, sys, tempfile, time
 from email import policy
 from pathlib import Path
 from urllib.parse import quote, unquote, urlparse
 
 HERE = Path(__file__).resolve().parent
 FLAG = HERE / ".enabled_until"
+LOG = Path.home() / "Library/Logs/mac-mcp/mail.log"
+LOG_MAX = 5_000_000  # Bytes, dann Rotation nach mail.log.1
 BIG = 150_000  # Bytes; groessere Mails ohne Rohquelle lesen (Uebertragung kostet ~1 s/MB)
 TTL = 120  # Sekunden, so lange gelten Konten-/Postfachlisten im Speicher
 # Spezialnamen fuer mailbox -> Mail-Eigenschaft mit den passenden Postfaechern aller Konten
@@ -35,16 +37,91 @@ def write_flag(text):
 
 def enabled_until():
     try:
-        return float(FLAG.read_text())
+        return float(FLAG.read_text())  # "inf" = Dauerhaft-Modus
     except (OSError, ValueError):
         return 0.0
 
 
-def gate():
-    left = enabled_until() - time.time()
-    if left <= 0:
-        raise GateError("Mail-Zugriff ist AUS. Der Nutzer muss ihn selbst einschalten: "
-                        "python3 ~/mcp/mail/server.py on 30")
+try:
+    CG = ctypes.cdll.LoadLibrary(ctypes.util.find_library("CoreGraphics"))
+    CF = ctypes.cdll.LoadLibrary(ctypes.util.find_library("CoreFoundation"))
+except Exception:
+    CG = CF = None
+
+
+def screen_locked():
+    try:
+        CG.CGSessionCopyCurrentDictionary.restype = ctypes.c_void_p
+        CF.CFDictionaryGetValue.restype = ctypes.c_void_p; CF.CFDictionaryGetValue.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        CF.CFStringCreateWithCString.restype = ctypes.c_void_p; CF.CFStringCreateWithCString.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint32]
+        CF.CFBooleanGetValue.argtypes = [ctypes.c_void_p]; CF.CFRelease.argtypes = [ctypes.c_void_p]
+        d = CG.CGSessionCopyCurrentDictionary()
+        if not d: return True  # keine GUI-Sitzung: als gesperrt behandeln (sichere Seite)
+        k = CF.CFStringCreateWithCString(None, b"CGSSessionScreenIsLocked", 0x08000100)
+        v = CF.CFDictionaryGetValue(d, k)
+        locked = bool(v and CF.CFBooleanGetValue(v))
+        CF.CFRelease(k); CF.CFRelease(d)
+        return locked
+    except Exception:
+        return True  # sichere Seite
+
+
+def left_text(until):
+    return "dauerhaft (solange entsperrt)" if until == float("inf") else f"noch {(until - time.time()) / 60:.0f} Min"
+
+
+# ---------- Protokoll ----------
+
+def log(ev, **kw):
+    try:
+        LOG.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if LOG.exists() and LOG.stat().st_size > LOG_MAX:
+            os.replace(LOG, LOG.with_name(LOG.name + ".1"))
+        fd = os.open(LOG, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        with os.fdopen(fd, "a") as f:
+            f.write(json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "srv": "mail", "ev": ev, **kw}, ensure_ascii=False) + "\n")
+    except Exception:
+        pass  # Protokollfehler duerfen nie einen Aufruf stoeren
+
+
+def cut(v):
+    if isinstance(v, str):
+        return v[:300] + "…" if len(v) > 300 else v
+    if isinstance(v, list):
+        return [cut(x) for x in v]
+    if isinstance(v, dict):
+        return {k: cut(x) for k, x in v.items()}
+    return v
+
+
+def call(name, args, batch=False):
+    """Ruft ein Werkzeug auf und protokolliert es (nie Ergebnistext, nur Laenge)."""
+    t0, err, out = time.time(), None, None
+    try:
+        out = TOOLS[name][0](args)
+        return out
+    except Exception as e:
+        err = str(e)[:300]
+        raise
+    finally:
+        extra = {"batch": True} if batch else {}
+        log("call", tool=name, args=cut(args), ok=err is None, ms=round((time.time() - t0) * 1000),
+            out_chars=len(out) if isinstance(out, str) else 0, err=err, **extra)
+
+
+def gate(tool=None):
+    until = enabled_until()
+    if until == float("inf"):
+        if not screen_locked():
+            return
+        why = "Mac ist gesperrt, Zugriff im Dauerhaft-Modus pausiert."
+    elif until - time.time() > 0:
+        return
+    else:
+        why = ("Mail-Zugriff ist AUS. Der Nutzer muss ihn selbst einschalten: "
+               "python3 ~/mcp/mail/server.py on 30")
+    log("gate", tool=tool, reason=why)
+    raise GateError(why)
 
 
 # ---------- Mail via JXA ----------
@@ -564,7 +641,7 @@ def t_batch(a):
         if name == "mail_batch" or name not in TOOLS:
             raise ToolError(f"Schritt {n}: unbekanntes Werkzeug {name}")
         try:
-            res = TOOLS[name][0](step.get("args") or {})
+            res = call(name, step.get("args") or {}, batch=True)
         except GateError:
             raise
         except (ToolError, subprocess.TimeoutExpired, KeyError, ValueError, TypeError, AttributeError) as e:
@@ -623,7 +700,7 @@ INSTRUCTIONS = (
     "mail_compose with send=false, which opens a draft window for the user to review. Use mail_batch and the "
     "filters (account, mailbox, since_days, unread_only, limit) to save round trips and tokens. If a tool says "
     "the switch is off, give the user the command `python3 ~/mcp/mail/server.py on 30` and wait; never switch "
-    "it on yourself."
+    "it on yourself (`on always`, the mode that stays on while the Mac is unlocked, is also only for the user)."
 )
 
 
@@ -645,7 +722,7 @@ def handle(msg):
         try:
             if not fn:
                 raise ToolError("unbekanntes Werkzeug")
-            out = fn(p.get("arguments") or {})
+            out = call(p["name"], p.get("arguments") or {})
             r = {"content": [{"type": "text", "text": out}]}
         except (ToolError, subprocess.TimeoutExpired, KeyError, ValueError, TypeError, AttributeError) as e:
             r = {"content": [{"type": "text", "text": f"Fehler: {e}"}], "isError": True}
@@ -688,8 +765,10 @@ def selftest():
     assert "Anhaenge: r.pdf (3 B)" in out and "Hallo Tom\n[…" in out and "> alt" not in out, out
     assert "> alt" in render("k/INBOX/1", src, full=True)
     assert fmt_row([["k", "INBOX"], 7, 0, '"Max M" <m@x.de>', "Hi", 1, 1]).endswith("| Max M <m@x.de> | Hi | ●⚑")
-    global FLAG
-    real, FLAG = FLAG, Path(tempfile.mkdtemp()) / "flag"  # eigene Testdatei: echter Schalter bleibt unberuehrt
+    global FLAG, LOG, LOG_MAX, screen_locked
+    real_log, real_max, real_lock = LOG, LOG_MAX, screen_locked
+    real, FLAG = FLAG, Path(tempfile.mkdtemp()) / "flag"
+    LOG = FLAG.parent / "logs" / "mail.log"  # eigene Testdatei: echter Schalter bleibt unberuehrt
     try:
         write_flag("0")
         try:
@@ -700,8 +779,32 @@ def selftest():
         assert r["result"]["isError"] and "AUS" in r["result"]["content"][0]["text"]
         r = handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "mail_batch", "arguments": {"steps": [{"tool": "list"}]}}})
         assert r["result"]["isError"] and "AUS" in r["result"]["content"][0]["text"]
+        # Dauerhaft-Modus, Protokoll (eigene Temp-Dateien)
+        try:
+            write_flag("inf")
+            screen_locked = lambda: False
+            gate()
+            screen_locked = lambda: True
+            try:
+                gate(); raise AssertionError("gesperrt")
+            except GateError as e:
+                assert "gesperrt" in str(e)
+            assert left_text(float("inf")).startswith("dauerhaft")
+            write_flag(str(time.time() + 600)); gate()  # Zeitmodus prueft Sperre nicht
+            screen_locked = lambda: False
+            write_flag("inf")
+            r = handle({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "mail_read", "arguments": {"id": "x" * 400}}})
+            lines = [json.loads(x) for x in LOG.read_text().splitlines()]
+            c = [x for x in lines if x["ev"] == "call"][-1]
+            assert c["tool"] == "mail_read" and c["args"]["id"] == "x" * 300 + "…" and not c["ok"] and "out_chars" in c
+            assert any(x["ev"] == "gate" for x in lines)
+            LOG_MAX = 10
+            log("call", tool="t")
+            assert LOG.with_name("mail.log.1").exists()
+        finally:
+            LOG_MAX, screen_locked = real_max, real_lock
     finally:
-        FLAG = real
+        FLAG, LOG = real, real_log
     assert osa("function run(){return 6*7}") == "42"  # Swift-Helfer laeuft
     print("selftest ok" + (" (SQLite-Index aktiv)" if db() else " (JXA, kein Zugriff auf den SQLite-Index)"))
 
@@ -709,15 +812,35 @@ def selftest():
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "serve"
     if cmd == "on":
-        mins = float(sys.argv[2]) if len(sys.argv) > 2 else 30
-        write_flag(str(time.time() + mins * 60))
-        print(f"Mail-Zugriff AN fuer {mins:g} Min (bis {time.strftime('%H:%M', time.localtime(enabled_until()))})")
+        arg = sys.argv[2] if len(sys.argv) > 2 else "30"
+        always = arg in ("always", "dauerhaft")
+        mins = 0 if always else float(arg)
+        write_flag("inf" if always else str(time.time() + mins * 60))
+        log("switch", mode="on always" if always else f"on {mins:g}")
+        print("Mail-Zugriff AN dauerhaft (solange entsperrt)" if always else
+              f"Mail-Zugriff AN fuer {mins:g} Min (bis {time.strftime('%H:%M', time.localtime(enabled_until()))})")
     elif cmd == "off":
         write_flag("0")
+        log("switch", mode="off")
         print("Mail-Zugriff AUS")
     elif cmd == "status":
-        left = enabled_until() - time.time()
-        print(f"AN, noch {left / 60:.0f} Min" if left > 0 else "AUS")
+        until = enabled_until()
+        if until == float("inf"):
+            print("AN dauerhaft (solange entsperrt), gerade: " + ("gesperrt (pausiert)" if screen_locked() else "entsperrt"))
+        else:
+            print("AN, " + left_text(until) if until > time.time() else "AUS")
+    elif cmd == "log":
+        n = int(sys.argv[2]) if len(sys.argv) > 2 else 20
+        try:
+            for l in LOG.read_text().splitlines()[-n:]:
+                e = json.loads(l)
+                t = e["ts"][11:]
+                if e["ev"] == "call":
+                    print(f"{t} {e['tool']} {'ok' if e['ok'] else 'FEHLER'} {e['ms']}ms {json.dumps(e['args'], ensure_ascii=False)}" + (f" {e['err']}" if e["err"] else ""))
+                else:
+                    print(f"{t} {e['ev']} " + " ".join(f"{k}={v}" for k, v in e.items() if k not in ("ts", "srv", "ev")))
+        except OSError:
+            print("kein Protokoll")
     elif cmd == "selftest":
         selftest()
     else:

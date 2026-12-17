@@ -41,9 +41,15 @@ Danach eine neue Claude-Sitzung starten.
 ### Schalter
 ```sh
 python3 ~/mcp/mail/server.py on 30   # 30 Minuten an
+python3 ~/mcp/mail/server.py on always   # dauerhaft, solange der Mac entsperrt ist
 python3 ~/mcp/mail/server.py off
 python3 ~/mcp/mail/server.py status
 ```
+
+**Dauerhaft-Modus:** `on always` hält den Server an, solange der Mac entsperrt ist; bei gesperrtem Bildschirm pausiert er, `off` beendet den Modus. In AppVol gibt es dafür den Button „Dauerhaft“. Die KI schaltet nie selbst ein.
+
+### Protokoll
+Jeder Aufruf wird in `~/Library/Logs/mac-mcp/mail.log` protokolliert (eine JSON-Zeile je Aufruf, auch jeder Schritt in `mail_batch`; Ordner 700, Datei 600): Zeit, Werkzeug, Argumente (Texte auf 300 Zeichen gekürzt), ok/Fehler, Dauer, Länge der Antwort, dazu abgewiesene Aufrufe und Schalter-Wechsel. **Nicht** protokolliert: Mailtext, Antworttext, alles, was die KI nicht selbst als Argument gesendet hat. Ab 5 MB wird nach `mail.log.1` rotiert (maximal zwei Dateien). Ansehen: `python3 ~/mcp/mail/server.py log 20`.
 
 Mit [AppVol](https://github.com/rj6zs826fn-web/appvol) geht das auch über die Notch (Einstellungen → Funktionen → Mail-MCP → Ordner wählen). Ohne AppVol reichen die Befehle oben.
 
@@ -130,9 +136,15 @@ Then start a new Claude session.
 ### Switch
 ```sh
 python3 ~/mcp/mail/server.py on 30   # on for 30 minutes
+python3 ~/mcp/mail/server.py on always   # permanent while the Mac is unlocked
 python3 ~/mcp/mail/server.py off
 python3 ~/mcp/mail/server.py status
 ```
+
+**Always-on mode:** `on always` keeps the server on while the Mac is unlocked; it pauses when the screen is locked, and `off` ends it. AppVol has a "Dauerhaft" button for it. The AI never switches it on itself.
+
+### Audit log
+Every call is logged to `~/Library/Logs/mac-mcp/mail.log` (one JSON line per call, including each `mail_batch` step; directory 700, file 600): time, tool, arguments (strings cut to 300 chars), ok/error, duration, response length, plus refused calls and switch changes. **Not** logged: mail text, response text, anything the AI did not send itself as an argument. Rotates to `mail.log.1` at 5 MB (two files at most). View with `python3 ~/mcp/mail/server.py log 20`.
 
 With [AppVol](https://github.com/rj6zs826fn-web/appvol) you can also do this from the notch (AppVol's settings are in German: Einstellungen → Funktionen → Mail-MCP → Ordner wählen). Without AppVol the commands above are enough.
 

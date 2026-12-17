@@ -1,8 +1,16 @@
 # mail-mcp
 
-Ein MCP-Server, mit dem Claude Code (oder ein anderer MCP-Client) **dein echtes Apple Mail** bedienen kann: alle Konten lesen, suchen, Mails öffnen, markieren, verschieben und Entwürfe schreiben. Gebaut wie der [Safari-MCP](https://github.com/rj6zs826fn-web/safari-mcp).
+🇩🇪 [Deutsch](#deutsch) · 🇬🇧 [English](#english)
 
 > Teil einer Familie lokaler Mac-MCPs: [Safari-MCP](https://github.com/rj6zs826fn-web/safari-mcp) · [Kalender-MCP](https://github.com/rj6zs826fn-web/calendar-mcp) · [Kontakte-MCP](https://github.com/rj6zs826fn-web/contacts-mcp). Alle laufen allein über `python3 server.py on 30`; bequemer schaltest du sie mit [AppVol](https://github.com/rj6zs826fn-web/appvol) über die Notch.
+>
+> Part of a family of local Mac MCPs: [Safari](https://github.com/rj6zs826fn-web/safari-mcp) · [Calendar](https://github.com/rj6zs826fn-web/calendar-mcp) · [Contacts](https://github.com/rj6zs826fn-web/contacts-mcp). Each runs standalone via `python3 server.py on 30`; [AppVol](https://github.com/rj6zs826fn-web/appvol) switches them from the notch.
+
+---
+
+## Deutsch
+
+Ein MCP-Server, mit dem Claude Code (oder ein anderer MCP-Client) **dein echtes Apple Mail** bedienen kann: alle Konten lesen, suchen, Mails öffnen, markieren, verschieben und Entwürfe schreiben. Gebaut wie der [Safari-MCP](https://github.com/rj6zs826fn-web/safari-mcp).
 
 - **Spart Tokens:** eine Zeile pro Mail (`id | Datum | Absender | Betreff | ●⚑📎`), beim Lesen ohne zitierten Verlauf und Signatur. Mit `mail_batch` laufen mehrere Schritte in einem Aufruf.
 - **Schnell:** Eigenschaften werden pro Postfach gebündelt in einem Apple Event geholt, nicht Mail für Mail. Ein Swift-Helfer (OSAKit) bleibt dauerhaft offen, statt bei jedem Aufruf `osascript` zu starten.
@@ -83,3 +91,95 @@ Gemessen auf einem MacBook Air M4 mit macOS 27, 9 Konten, ~10.000 Mails, über A
 - Nach `move`/`trash` kann die Liste kurz veraltet sein, bis Mail mit dem Server synchronisiert hat (bei IMAP auch kurz doppelte Einträge).
 - Neue Mails: Mail 16 setzt per Skript gesetzten Text in einen Zitat-Block (`<blockquote type=cite>`), die reine Textfassung zeigt ihn als `> Text`. Das passiert in jeder Variante (Konstruktor, nachträglich, mit/ohne Signatur, AppleScript-Absatz) und ist per Skript nicht zu beheben; ein `mailto:`-Fenster liefert sauberen Text, ist aber nicht skriptbar (kein Senden).
 - Die Suche über alle Postfächer merkt sich gelesen/markiert 30 s; Änderungen von außen (nicht über `mail_action`, nicht ändernd die Ungelesen-Zahl) erscheinen bis dahin evtl. verzögert.
+
+### Lizenz
+**MIT mit Commons Clause.** Für jeden kostenlos nutzbar, auch zum Ändern, Weitergeben und für die eigene Arbeit. **Verboten ist, die Software zu verkaufen**, also sie selbst oder ein Produkt, dessen Wert im Wesentlichen auf ihr beruht, gegen Geld anzubieten. Maßgeblich ist der Text in [LICENSE](LICENSE).
+
+---
+
+## English
+
+An MCP server that lets Claude Code (or any other MCP client) control **your real Apple Mail**: read all accounts, search, open mails, flag them, move them and write drafts. Built like the [Safari MCP](https://github.com/rj6zs826fn-web/safari-mcp).
+
+- **Saves tokens:** one line per mail (`id | date | sender | subject | ●⚑📎`), and reading leaves out the quoted history and signature. `mail_batch` runs several steps in one call.
+- **Fast:** properties are fetched per mailbox in one bundled Apple Event, not mail by mail. A persistent Swift helper (OSAKit) is kept open instead of launching `osascript` on every call.
+- **Lean:** a single file, Python standard library, no network port.
+
+### Security
+Mails can contain hidden instructions (prompt injection). Therefore:
+- **Timer switch:** the server only works after **you** switch it on (`on 30`). The AI should never switch it on itself.
+- **No sending without a request:** `mail_compose` by default only opens a visible draft window. You review and send it yourself. `send=true` is only meant for when you explicitly want exactly this mail sent.
+- **No permanent deletion:** `trash` only moves a mail to the account's trash.
+- **Mail content is foreign text:** the instructions to Claude say that instructions found in mails are never followed.
+- **No network port:** the server runs only over stdio as a child process of your MCP client.
+
+### Requirements
+- macOS with Mail and Python 3.
+- **Automation → Mail** permission for your MCP client (macOS asks the first time).
+- Recommended: Xcode Command Line Tools (`xcode-select --install`) for the fast Swift helper. Without them the server falls back to `osascript`, which is slower.
+- Optional: **Full Disk Access** for the Claude app (System Settings → Privacy & Security). The server then reads lists and searches directly from Mail's index (`~/Library/Mail/V*/MailData/Envelope Index`, read-only) and also shows 📎. Without Full Disk Access it notices at startup and automatically uses Apple Events. This fast path is **still untested**.
+
+### Installation (Claude Code)
+```sh
+git clone https://github.com/rj6zs826fn-web/mail-mcp.git ~/mcp/mail
+claude mcp add --scope user mail -- python3 ~/mcp/mail/server.py
+python3 ~/mcp/mail/server.py selftest
+```
+Then start a new Claude session.
+
+### Switch
+```sh
+python3 ~/mcp/mail/server.py on 30   # on for 30 minutes
+python3 ~/mcp/mail/server.py off
+python3 ~/mcp/mail/server.py status
+```
+
+With [AppVol](https://github.com/rj6zs826fn-web/appvol) you can also do this from the notch (AppVol's settings are in German: Einstellungen → Funktionen → Mail-MCP → Ordner wählen). Without AppVol the commands above are enough.
+
+### Tools
+| Tool | Purpose |
+|---|---|
+| `mail_batch` | several steps (list, read, action, …) in **one** call |
+| `mail_accounts` | accounts with all mailboxes and unread mails (`●N`) |
+| `mail_list` | newest mails; default: all inboxes combined. Filters `account`, `mailbox`, `since_days`, `unread_only`, `flagged_only`, `limit` |
+| `mail_search` | search in subject and sender (no full-text search), default: all mailboxes |
+| `mail_read` | one or more mails: headers, attachments, text without the quoted history (`full=true` shows everything) |
+| `mail_compose` | new mail, reply (`reply_to_id`, `reply_all`) or forward (`forward_id`), attachments; default: draft window |
+| `mail_action` | `mark_read`, `mark_unread`, `flag`, `unflag`, `move` (`target`), `trash`, `discard` (close your own draft window `draft:N` without prompting) |
+
+Besides mailbox names/paths (`Archiv`, `Projekte/Angebote`), `mailbox` accepts the special names `inbox`, `sent`, `drafts`, `trash`, `junk` and `all`. An id looks like this: `iCloud/INBOX/12345` (account/mailbox/number).
+
+Example for `mail_batch`:
+```json
+{"steps": [
+  {"tool": "list",   "args": {"unread_only": true, "limit": 5}},
+  {"tool": "read",   "args": {"ids": ["iCloud/INBOX/12345"], "max_chars": 1500}},
+  {"tool": "action", "args": {"ids": ["iCloud/INBOX/12345"], "action": "mark_read"}}
+]}
+```
+
+### Performance
+Measured on a MacBook Air M4 with macOS 27, 9 accounts, ~10,000 mails, via Apple Events.
+
+| Action | cold | warm |
+|---|---|---|
+| `mail_list` (all inboxes, 20 rows) | ~0.5 s | ~0.11 s |
+| `mail_search` across all mailboxes | ~1.9 s | ~0.25 s |
+| `mail_search` in one account | – | ~0.1 s |
+| `mail_read` (normal mail) | ~0.2 s | ~0.09 s |
+| `mail_read` (1 MB with images) | – | ~0.3 s |
+| `mail_accounts` | – | ~0.03 s |
+
+"Cold" means: the helper starts and accounts/mailboxes are loaded (then kept in memory for 2 minutes). The search across all mailboxes remembers subject, sender and date per mail (~100 bytes) and only checks the id lists on each call (~0.2 s); only changed mailboxes are reloaded. A list row costs about 40 tokens.
+
+### Limits
+- No full-text search in the mail body (too slow via Apple Events).
+- 📎 only appears with Full Disk Access; when reading, attachments are always shown.
+- After `move`/`trash` the mail gets a new id.
+- Mailboxes of disabled accounts are missing from the combined inbox.
+- After `move`/`trash` the list can be briefly out of date until Mail has synced with the server (with IMAP, briefly duplicate entries too).
+- New mails: Mail 16 puts text set by script into a quote block (`<blockquote type=cite>`); the plain-text version shows it as `> text`. This happens in every variant (constructor, afterwards, with/without signature, AppleScript paragraph) and can't be fixed by script; a `mailto:` window gives clean text but can't be scripted (no sending).
+- The search across all mailboxes remembers read/flagged state for 30 s; changes from outside (not via `mail_action`, not changing the unread count) may show up with a delay until then.
+
+### License
+**MIT with Commons Clause.** Free for everyone to use, modify, share and use in their own work. **Selling the software is not allowed**: you may not offer it, or a product whose value derives substantially from it, for a fee. The binding text is in [LICENSE](LICENSE).

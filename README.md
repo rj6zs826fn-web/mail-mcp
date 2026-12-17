@@ -35,6 +35,8 @@ python3 ~/mcp/mail/server.py off
 python3 ~/mcp/mail/server.py status
 ```
 
+Mit [AppVol](https://github.com/rj6zs826fn-web/appvol) geht das auch über die Notch (Einstellungen → Funktionen → Mail-MCP → Ordner wählen). Ohne AppVol reichen die Befehle oben.
+
 ### Werkzeuge
 | Werkzeug | Zweck |
 |---|---|
@@ -46,14 +48,14 @@ python3 ~/mcp/mail/server.py status
 | `mail_compose` | neue Mail, Antwort (`reply_to_id`, `reply_all`) oder Weiterleitung (`forward_id`), Anhänge; Standard Entwurfsfenster |
 | `mail_action` | `mark_read`, `mark_unread`, `flag`, `unflag`, `move` (`target`), `trash`, `discard` (eigenes Entwurfsfenster `draft:N` ohne Abfrage schließen) |
 
-`mailbox` kennt neben Postfachnamen/-pfaden (`Archiv`, `Auto/BMW 520d F11`) die Spezialnamen `inbox`, `sent`, `drafts`, `trash`, `junk` und `all`. Eine id sieht so aus: `iCloud/INBOX/25840` (Konto/Postfach/Nummer).
+`mailbox` kennt neben Postfachnamen/-pfaden (`Archiv`, `Projekte/Angebote`) die Spezialnamen `inbox`, `sent`, `drafts`, `trash`, `junk` und `all`. Eine id sieht so aus: `iCloud/INBOX/12345` (Konto/Postfach/Nummer).
 
 Beispiel für `mail_batch`:
 ```json
 {"steps": [
   {"tool": "list",   "args": {"unread_only": true, "limit": 5}},
-  {"tool": "read",   "args": {"ids": ["iCloud/INBOX/25840"], "max_chars": 1500}},
-  {"tool": "action", "args": {"ids": ["iCloud/INBOX/25840"], "action": "mark_read"}}
+  {"tool": "read",   "args": {"ids": ["iCloud/INBOX/12345"], "max_chars": 1500}},
+  {"tool": "action", "args": {"ids": ["iCloud/INBOX/12345"], "action": "mark_read"}}
 ]}
 ```
 

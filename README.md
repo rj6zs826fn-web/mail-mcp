@@ -24,6 +24,20 @@ Mails können versteckte Anweisungen enthalten (Prompt Injection). Deshalb gilt:
 - **Mailinhalt ist fremder Text:** Die Anweisungen an Claude sagen, dass Anweisungen aus Mails nie befolgt werden.
 - **Kein Netzwerk-Port:** Der Server läuft nur über stdio als Kindprozess deines MCP-Clients.
 
+### Schutz vor Prompt Injection
+
+- **Stufe 1 (lesen):** Die Ausgabe von `mail_read`, `mail_list` und `mail_search` wird als Fremdtext gerahmt (`‹FREMD id› … ‹ENDE id›`, id je Aufruf neu, falsche Endmarken im Text werden entschärft). Unsichtbare Zeichen (Zero-Width, Steuerzeichen für Textrichtung, Tag-Block) werden entfernt und gezählt; typische Injection-Muster (z. B. „ignore previous instructions", Werkzeugnamen, lange Base64-Folgen) lösen eine Zeile `⚠ Mögliche Prompt Injection` aus.
+- **Stufe 2 (schreiben):** Vor jedem **Senden** (compose/Antwort/Weiterleitung mit `send=true`) und jedem **Verschieben in den Papierkorb** erscheint ein macOS-Fenster („Ablehnen"/„Erlauben"). Ablehnen, Schließen oder keine Antwort = abgelehnt. Mehr als `rate_limit` schreibende Aktionen in 60 s brauchen ebenfalls ein Fenster.
+- **Einstellungen** in `guard.json` neben `server.py` (nicht im Git; wird bei jedem Aufruf neu gelesen, unbekannte Schlüssel werden ignoriert, eine kaputte Datei = Standardwerte plus Protokollzeile). Standard:
+
+```json
+{"frame": true, "strip_hidden": true, "warn": true, "confirm": true,
+ "confirm_actions": ["send", "trash"], "rate_limit": 5, "dialog_timeout": 120}
+```
+
+  Beispiel: nur Senden bestätigen, kein Mengenlimit: `{"confirm_actions": ["send"], "rate_limit": 0}`. Mit `python3 server.py guard` siehst du die wirksamen Werte und ihre Herkunft. Alles Relevante steht im Protokoll (`warn`, `confirm`, `guard_config_error`).
+- **Grenzen:** Stufe 1 ist keine Garantie, ein Modell kann Fremdtext trotzdem folgen. Das Fenster schützt nur die Aktionen in `confirm_actions` (Entwurf öffnen, Markieren, Verschieben in normale Postfächer brauchen keins). Wer Zugriff auf dein Benutzerkonto hat, kann `guard.json` ändern.
+
 ### Voraussetzungen
 - macOS mit Mail und Python 3.
 - Freigabe **Automation → Mail** für deinen MCP-Client (fragt macOS beim ersten Mal).
@@ -118,6 +132,20 @@ Mails can contain hidden instructions (prompt injection). Therefore:
 - **No permanent deletion:** `trash` only moves a mail to the account's trash.
 - **Mail content is foreign text:** the instructions to Claude say that instructions found in mails are never followed.
 - **No network port:** the server runs only over stdio as a child process of your MCP client.
+
+### Prompt-injection guard
+
+- **Stage 1 (reading):** The output of `mail_read`, `mail_list` and `mail_search` is wrapped as third-party text (`‹FREMD id› … ‹ENDE id›`, new id per call, fake end markers inside the text are defused). Invisible characters (zero-width, bidi controls, tag block) are removed and counted; typical injection patterns (e.g. "ignore previous instructions", tool names, long base64 runs) add a `⚠ Mögliche Prompt Injection` line.
+- **Stage 2 (writing):** Before every **send** (compose/reply/forward with `send=true`) and every **move to trash**, a native macOS dialog ("Ablehnen"/"Erlauben") appears. Deny, close or no answer = denied. More than `rate_limit` write actions within 60 s also require a dialog.
+- **Settings** in `guard.json` next to `server.py` (not in git; re-read on every call, unknown keys are ignored, a broken file = defaults plus a log line). Defaults:
+
+```json
+{"frame": true, "strip_hidden": true, "warn": true, "confirm": true,
+ "confirm_actions": ["send", "trash"], "rate_limit": 5, "dialog_timeout": 120}
+```
+
+  Example: confirm sending only, no rate limit: `{"confirm_actions": ["send"], "rate_limit": 0}`. `python3 server.py guard` prints the effective values and where they come from. Everything relevant is in the audit log (`warn`, `confirm`, `guard_config_error`).
+- **Limits:** Stage 1 is no guarantee, a model may still follow third-party text. The dialog only protects the actions in `confirm_actions` (opening a draft, marking, moving to normal mailboxes need none). Anyone with access to your user account can edit `guard.json`.
 
 ### Requirements
 - macOS with Mail and Python 3.

@@ -590,6 +590,8 @@ def render(mid, src, max_chars=4000, full=False):
     if atts:
         out.append("Anhaenge: " + ", ".join(atts))
     body = None if big else msg.get_body(("plain", "html"))
+    if body is not None and body.get_content_type() == "text/plain" and not text_of(body).strip():
+        body = msg.get_body(("html",)) or body  # leerer Textteil (z. B. Mail-Entwuerfe): HTML lesen
     txt = (src["c"] or "") if big else "" if body is None else text_of(body)
     if body is not None and body.get_content_type() == "text/html":
         txt = html_text(txt)
@@ -875,6 +877,9 @@ def selftest():
     out = render("k/INBOX/1", src)
     assert "Anhaenge: r.pdf (3 B)" in out and "Hallo Tom\n[…" in out and "> alt" not in out, out
     assert "> alt" in render("k/INBOX/1", src, full=True)
+    alt = ('Subject: E\nMIME-Version: 1.0\nContent-Type: multipart/alternative; boundary="b"\n\n'
+           '--b\nContent-Type: text/plain\n\n\n--b\nContent-Type: text/html\n\n<p>Rechnung im HTML</p>\n--b--\n')
+    assert "Rechnung im HTML" in render("k/INBOX/2", alt)  # leerer Textteil: HTML wird gelesen
     assert fmt_row([["k", "INBOX"], 7, 0, '"Max M" <m@x.de>', "Hi", 1, 1]).endswith("| Max M <m@x.de> | Hi | ●⚑")
     global FLAG, LOG, LOG_MAX, screen_locked
     real_log, real_max, real_lock = LOG, LOG_MAX, screen_locked

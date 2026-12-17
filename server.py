@@ -685,8 +685,9 @@ def t_compose(a):
     kind = "Antwort" if a.get("reply_to_id") else "Weiterleitung" if a.get("forward_id") else "Mail"
     guard_confirm("send" if send else "draft",
                   f"Mail-MCP: Claude möchte eine {kind} " + ("SENDEN" if send else "als Entwurf anlegen") +
-                  f"\nAn: {c2(', '.join(as_list(a.get('to'))))}\nCc/Bcc: {c2(', '.join(as_list(a.get('cc')) + as_list(a.get('bcc'))))}"
-                  f"\nBetreff: {c2(a.get('subject') or '')}\nText: {c2((a.get('body') or '')[:200])}\nAnhänge: {len(files)}")
+                  f"\nAn: {c2(', '.join(as_list(a.get('to'))))}\nCc/Bcc: {c2(', '.join(as_list(a.get('cc')) + as_list(a.get('bcc'))))}" +
+                  (f"\nOriginal-Mail: {c2(a.get('reply_to_id') or a.get('forward_id'))}" if a.get('reply_to_id') or a.get('forward_id') else "") +
+                  f"\nBetreff: {c2(a.get('subject') or '(wie Original)')}\nText: {c2((a.get('body') or '')[:200])}\nAnhänge: {len(files)}")
     return jxa(js)
 
 

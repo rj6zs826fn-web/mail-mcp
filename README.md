@@ -1,6 +1,8 @@
 # mail-mcp
 
-Ein MCP-Server, mit dem Claude Code (oder ein anderer MCP-Client) **dein echtes Apple Mail** bedienen kann: alle Konten lesen, suchen, Mails öffnen, markieren, verschieben und Entwürfe schreiben. Gebaut wie der [Safari-MCP](../safari/README.md).
+Ein MCP-Server, mit dem Claude Code (oder ein anderer MCP-Client) **dein echtes Apple Mail** bedienen kann: alle Konten lesen, suchen, Mails öffnen, markieren, verschieben und Entwürfe schreiben. Gebaut wie der [Safari-MCP](https://github.com/rj6zs826fn-web/safari-mcp).
+
+> Teil einer Familie lokaler Mac-MCPs: [Safari-MCP](https://github.com/rj6zs826fn-web/safari-mcp) · [Kalender-MCP](https://github.com/rj6zs826fn-web/calendar-mcp) · [Kontakte-MCP](https://github.com/rj6zs826fn-web/contacts-mcp). Alle laufen allein über `python3 server.py on 30`; bequemer schaltest du sie mit [AppVol](https://github.com/rj6zs826fn-web/appvol) über die Notch.
 
 - **Spart Tokens:** eine Zeile pro Mail (`id | Datum | Absender | Betreff | ●⚑📎`), beim Lesen ohne zitierten Verlauf und Signatur. Mit `mail_batch` laufen mehrere Schritte in einem Aufruf.
 - **Schnell:** Eigenschaften werden pro Postfach gebündelt in einem Apple Event geholt, nicht Mail für Mail. Ein Swift-Helfer (OSAKit) bleibt dauerhaft offen, statt bei jedem Aufruf `osascript` zu starten.

@@ -649,6 +649,19 @@ def as_list(v):
     return [v] if isinstance(v, str) else list(v or [])
 
 
+# Fuegt Text wie getippt ins vordere Mail-Fenster ein (Zwischenablage + Cmd-V an Mail) und stellt danach die
+# Zwischenablage des Nutzers mit allen Typen wieder her. Braucht das Bedienungshilfen-Recht der startenden App.
+PASTE_JS = ("ObjC.import('AppKit');ObjC.import('CoreGraphics');"
+            "function paste(t){var pb=$.NSPasteboard.generalPasteboard,old=[],it=pb.pasteboardItems,i,j;"
+            "for(i=0;i<it.count;i++){var y=it.objectAtIndex(i),ty=y.types,e=[];for(j=0;j<ty.count;j++){var k=ty.objectAtIndex(j);e.push([k,y.dataForType(k)])}old.push(e)}"
+            "pb.clearContents;pb.setStringForType($(t),$.NSPasteboardTypeString);"
+            "var pid=$.NSRunningApplication.runningApplicationsWithBundleIdentifier('com.apple.mail').firstObject.processIdentifier;"
+            "[true,false].forEach(function(dn){var e=$.CGEventCreateKeyboardEvent(null,9,dn);$.CGEventSetFlags(e,$.kCGEventFlagMaskCommand);$.CGEventPostToPid(pid,e)});"
+            "delay(1);pb.clearContents;var a=$.NSMutableArray.array;"
+            "old.forEach(function(e){var n=$.NSPasteboardItem.alloc.init;e.forEach(function(p){n.setDataForType(p[1],p[0])});a.addObject(n)});"
+            "if(old.length)pb.writeObjects(a)}var x;")
+
+
 def t_compose(a):
     gate()
     send = bool(a.get("send"))
@@ -659,36 +672,67 @@ def t_compose(a):
         rel = os.path.relpath(os.path.realpath(f), os.path.expanduser("~"))  # Schutz vor Exfiltration (Prompt-Injection): keine Geheimnisse/Systemdateien
         if rel.startswith("..") or any(x.startswith(".") for x in rel.split(os.sep)) or rel.startswith("Library"):
             raise ToolError("Anhang nur aus dem Home-Ordner, nicht aus versteckten Ordnern oder Library: " + f)
-    p = json.dumps({"s": a.get("subject") or "", "b": a.get("body") or "", "to": as_list(a.get("to")),
+    body = (a.get("body") or "").replace("\r", "")
+    p = json.dumps({"s": a.get("subject") or "", "b": body + "\n" if body else "", "to": as_list(a.get("to")),
                     "cc": as_list(a.get("cc")), "bcc": as_list(a.get("bcc")), "f": files})
-    # Unsichtbare Entwuerfe lassen sich per Skript nicht mehr schliessen (getestet) -> ohne send immer sichtbares Fenster
-    win = "false" if send else "true"
     if a.get("reply_to_id"):
-        o = f"var x={js_msg(*parse_id(a['reply_to_id']))};var o=m.reply(x,{{openingWindow:{win},replyToAll:{'true' if a.get('reply_all') else 'false'}}});"
+        o = f"var x={js_msg(*parse_id(a['reply_to_id']))};var o=m.reply(x,{{openingWindow:true,replyToAll:{'true' if a.get('reply_all') else 'false'}}});"
     elif a.get("forward_id"):
-        o = f"var x={js_msg(*parse_id(a['forward_id']))};var o=m.forward(x,{{openingWindow:{win}}});"
+        o = f"var x={js_msg(*parse_id(a['forward_id']))};var o=m.forward(x,{{openingWindow:true}});"
         if send and not (a.get("to") or a.get("cc") or a.get("bcc")):
             raise ToolError("Empfaenger fehlt")
     else:
-        o = f"var o=m.OutgoingMessage({{subject:P.s,content:P.b,visible:{win}}});m.outgoingMessages.push(o);P.b='';"
+        o = "var o=m.OutgoingMessage({subject:P.s,visible:true});m.outgoingMessages.push(o);"
         if not (a.get("to") or a.get("cc") or a.get("bcc")) and send:
             raise ToolError("Empfaenger fehlt")
-    js = ("var P=" + p + ";" + o +
-          "o.subject=P.s||o.subject();"  # Subject zuerst setzen: sonst geht content bei Antwort/Weiterleitung verloren (getestet)
-          "if(typeof x!='undefined'){var h='Am '+x.dateReceived().toLocaleString('de-DE')+' schrieb '+x.sender()+':\\n',c=(x.content()||'').slice(0,20000);"
-          "o.content=P.b+'\\n\\n'+("+('true' if a.get('forward_id') else 'false')+"?'Anfang der weitergeleiteten Nachricht:\\n\\nVon: '+x.sender()+'\\nBetreff: '+x.subject()+'\\n\\n'+c:h+c.split('\\n').map(function(l){return '> '+l}).join('\\n'));}"
-          "P.to.forEach(function(x){o.toRecipients.push(m.ToRecipient({address:x}))});"
-          "P.cc.forEach(function(x){o.ccRecipients.push(m.CcRecipient({address:x}))});"
-          "P.bcc.forEach(function(x){o.bccRecipients.push(m.BccRecipient({address:x}))});"
-          "P.f.forEach(function(f){o.attachments.push(m.Attachment({fileName:Path(f)}))});"
-          + ("o.send();return 'gesendet';" if send else "return 'Entwurfsfenster geoeffnet (draft:'+o.id()+'), der Nutzer prueft und sendet selbst. Nicht mehr gebraucht: mail_action discard ids=draft:'+o.id();"))
     kind = "Antwort" if a.get("reply_to_id") else "Weiterleitung" if a.get("forward_id") else "Mail"
     guard_confirm("send" if send else "draft",
                   f"Mail-MCP: Claude möchte eine {kind} " + ("SENDEN" if send else "als Entwurf anlegen") +
                   f"\nAn: {c2(', '.join(as_list(a.get('to'))))}\nCc/Bcc: {c2(', '.join(as_list(a.get('cc')) + as_list(a.get('bcc'))))}" +
                   (f"\nOriginal-Mail: {c2(a.get('reply_to_id') or a.get('forward_id'))}" if a.get('reply_to_id') or a.get('forward_id') else "") +
-                  f"\nBetreff: {c2(a.get('subject') or '(wie Original)')}\nText: {c2((a.get('body') or '')[:200])}\nAnhänge: {len(files)}")
-    return jxa(js)
+                  f"\nBetreff: {c2(a.get('subject') or '(wie Original)')}\nText: {c2(body[:200])}\nAnhänge: {len(files)}")
+    # Text nie per content setzen: Mail packt per Skript gesetzten Text in einen versteckten Zitatblock (iPhone: alles lila).
+    # Stattdessen wie von Hand einfuegen; Zitat, Antwortkopf, Verlauf und Signatur erzeugt Mail selbst.
+    r = json.loads(jxa("var P=" + p + ";" + PASTE_JS + o +
+          "if(P.s)o.subject=P.s;delay(1.5);"  # Fenster aufbauen lassen
+          "if(!x&&P.b){var w=Application('System Events').processes.byName('Mail').windows[0];"  # neue Mail: Cursor steht im An-Feld
+          "if(w.name()!=o.subject())throw new Error('Entwurfsfenster nicht vorne');w.groups[0].groups[0].scrollAreas[0].uiElements[0].focused=true;delay(0.3)}"
+          "if(P.b)paste(P.b);"
+          "P.to.forEach(function(x){o.toRecipients.push(m.ToRecipient({address:x}))});"
+          "P.cc.forEach(function(x){o.ccRecipients.push(m.CcRecipient({address:x}))});"
+          "P.bcc.forEach(function(x){o.bccRecipients.push(m.BccRecipient({address:x}))});"
+          "P.f.forEach(function(f){o.attachments.push(m.Attachment({fileName:Path(f)}))});"
+          "o.save();var a=m.extractAddressFrom(o.sender()),A=m.accounts().filter(function(c){return c.emailAddresses().indexOf(a)>=0})[0];"
+          "return JSON.stringify({id:o.id(),s:o.subject(),a:A?A.name():''})"))
+    did = draft_check(r["a"], r["s"], body)
+    if send:
+        jxa(f"m.outgoingMessages.byId({int(r['id'])}).send();")
+        return "gesendet"
+    return (f"Entwurfsfenster offen und gesichert (draft:{r['id']}, gespeichert als {did}); der Nutzer prueft und sendet selbst. "
+            f"Kontrolle: mail_read {did} full=true. Nicht mehr gebraucht: mail_action discard ids=draft:{r['id']}")
+
+
+def draft_check(acct, subj, body):
+    """Prueft den gesicherten Entwurf: Text steht vor dem Zitat und nicht in Mails verstecktem Zitatblock. Gibt seine id zurueck."""
+    line = next((l.strip() for l in body.split("\n") if l.strip()), "")[:30]
+    for _ in range(30):
+        r = json.loads(jxa("var P=" + json.dumps({"a": acct, "s": subj}) + ";var D=m.draftsMailbox.mailboxes().filter(function(b){return b.account().name()==P.a})[0];"
+                           "if(!D)return 'null';var x=D.messages.whose({subject:P.s})();if(!x.length)return 'null';"
+                           "x.sort(function(a,b){return b.id()-a.id()});return JSON.stringify({box:D.name(),id:x[0].id(),src:x[0].source()})"))
+        if r:
+            break
+        time.sleep(1)
+    else:
+        raise ToolError("Entwurf nicht im Entwuerfe-Postfach gefunden; Fenster bleibt offen, bitte selbst pruefen")
+    if line:
+        hb = email.message_from_string(r["src"], policy=policy.default).get_body(("html", "plain"))
+        h = text_of(hb) if hb is not None else ""
+        i = h.find(html.escape(line, quote=False))
+        q = h.find('<blockquote type="cite"')
+        if i < 0 or "URLShareWrapperClass" in h[:i] or (0 <= q < i):
+            raise ToolError("Text ist nicht sauber oben im Entwurf gelandet (Einfuegen per Cmd-V fehlgeschlagen? "
+                            "Bedienungshilfen-Recht der App, die den MCP startet). Fenster bleibt offen, nicht gesendet.")
+    return make_id(acct, r["box"], r["id"])
 
 
 ACTIONS = {"mark_read": "x.readStatus=true", "mark_unread": "x.readStatus=false", "flag": "x.flaggedStatus=true",
@@ -786,7 +830,7 @@ TOOLS = {
                                 "oeffnet ein sichtbares Entwurfsfenster, der Nutzer prueft und sendet selbst. "
                                 "send=true NUR, wenn der Nutzer ausdruecklich verlangt hat, genau diese Mail zu senden.",
                      S({"to": STR_OR_LIST, "cc": STR_OR_LIST, "bcc": STR_OR_LIST, "subject": {"type": "string"},
-                        "body": {"type": "string", "description": "Klartext; bei Antwort/Weiterleitung ueber dem Zitat"},
+                        "body": {"type": "string", "description": "Klartext ohne Signatur/Zitat; wird wie getippt oben eingefuegt, Signatur und Zitat erzeugt Mail"},
                         "reply_to_id": {"type": "string"}, "reply_all": {"type": "boolean"}, "forward_id": {"type": "string"},
                         "attachments": {"type": "array", "items": {"type": "string"}, "description": "Dateipfade"},
                         "send": {"type": "boolean"}})),

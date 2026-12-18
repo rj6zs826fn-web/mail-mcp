@@ -75,7 +75,9 @@ Mit [AppVol](https://github.com/rj6zs826fn-web/appvol) geht das auch über die N
 | `mail_list` | neueste Mails; Standard: alle Posteingänge zusammen. Filter `account`, `mailbox`, `since_days`, `unread_only`, `flagged_only`, `limit` |
 | `mail_search` | Suche in Betreff und Absender (keine Volltextsuche), Standard: alle Postfächer |
 | `mail_read` | eine oder mehrere Mails: Kopfzeilen, Anhänge, Text ohne Verlauf (`full=true` zeigt alles) |
-| `mail_compose` | neue Mail, Antwort (`reply_to_id`, `reply_all`) oder Weiterleitung (`forward_id`), Anhänge; Standard Entwurfsfenster |
+| `mail_compose` | neue Mail, Antwort (`reply_to_id`, `reply_all`) oder Weiterleitung (`forward_id`), Anhänge; Standard Entwurfsfenster, zusätzlich in „Entwürfe“ gesichert |
+
+**Antworten wie von Hand:** Mail packt Text, den ein Skript setzt, in einen versteckten Zitatblock (auf dem iPhone ist dann die ganze Mail lila). Darum öffnet `mail_compose` Mails eigenes Antworten-/Weiterleiten-Fenster (Zitat, „Am … schrieb …“, Verlauf und Signatur kommen von Mail) und fügt deinen Text oben ein wie getippt: kurz über die Zwischenablage und ⌘V an Mail, danach wird deine Zwischenablage wiederhergestellt. Dafür braucht die App, die den MCP startet (z. B. Claude), das Recht **Bedienungshilfen**. Danach prüft das Werkzeug den gesicherten Entwurf; landet der Text nicht sauber oben, meldet es einen Fehler und sendet nicht.
 | `mail_action` | `mark_read`, `mark_unread`, `flag`, `unflag`, `move` (`target`), `trash`, `discard` (eigenes Entwurfsfenster `draft:N` ohne Abfrage schließen) |
 
 `mailbox` kennt neben Postfachnamen/-pfaden (`Archiv`, `Projekte/Angebote`) die Spezialnamen `inbox`, `sent`, `drafts`, `trash`, `junk` und `all`. Eine id sieht so aus: `iCloud/INBOX/12345` (Konto/Postfach/Nummer).
@@ -184,7 +186,9 @@ With [AppVol](https://github.com/rj6zs826fn-web/appvol) you can also do this fro
 | `mail_list` | newest mails; default: all inboxes combined. Filters `account`, `mailbox`, `since_days`, `unread_only`, `flagged_only`, `limit` |
 | `mail_search` | search in subject and sender (no full-text search), default: all mailboxes |
 | `mail_read` | one or more mails: headers, attachments, text without the quoted history (`full=true` shows everything) |
-| `mail_compose` | new mail, reply (`reply_to_id`, `reply_all`) or forward (`forward_id`), attachments; default: draft window |
+| `mail_compose` | new mail, reply (`reply_to_id`, `reply_all`) or forward (`forward_id`), attachments; default: draft window, also saved to Drafts |
+
+**Replies like hand-written ones:** Mail wraps text set by a script in a hidden quote block (on the iPhone the whole mail then shows as quoted, purple). So `mail_compose` opens Mail's own reply/forward window (quote, "On … wrote …", thread and signature come from Mail) and inserts your text at the top as if typed: briefly via the clipboard and ⌘V sent to Mail, then your clipboard is restored. This needs the **Accessibility** permission for the app that starts the MCP (e.g. Claude). Afterwards the tool checks the saved draft; if the text did not land cleanly at the top, it reports an error and does not send.
 | `mail_action` | `mark_read`, `mark_unread`, `flag`, `unflag`, `move` (`target`), `trash`, `discard` (close your own draft window `draft:N` without prompting) |
 
 Besides mailbox names/paths (`Archiv`, `Projekte/Angebote`), `mailbox` accepts the special names `inbox`, `sent`, `drafts`, `trash`, `junk` and `all`. An id looks like this: `iCloud/INBOX/12345` (account/mailbox/number).

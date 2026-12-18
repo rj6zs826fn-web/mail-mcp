@@ -28,11 +28,13 @@ Mails können versteckte Anweisungen enthalten (Prompt Injection). Deshalb gilt:
 
 - **Stufe 1 (lesen):** Die Ausgabe von `mail_read`, `mail_list` und `mail_search` wird als Fremdtext gerahmt (`‹FREMD id› … ‹ENDE id›`, id je Aufruf neu, falsche Endmarken im Text werden entschärft). Unsichtbare Zeichen (Zero-Width, Steuerzeichen für Textrichtung, Tag-Block) werden entfernt und gezählt; typische Injection-Muster (z. B. „ignore previous instructions", Werkzeugnamen, lange Base64-Folgen) lösen eine Zeile `⚠ Mögliche Prompt Injection` aus.
 - **Stufe 2 (schreiben):** Vor jedem **Senden** (compose/Antwort/Weiterleitung mit `send=true`) und jedem **Verschieben in den Papierkorb** erscheint ein macOS-Fenster („Ablehnen"/„Erlauben"). Ablehnen, Schließen oder keine Antwort = abgelehnt. Mehr als `rate_limit` schreibende Aktionen in 60 s brauchen ebenfalls ein Fenster.
+- **Eigene Adressen ohne Fenster** (`trusted_send`, Standard an): Gehen **alle** Empfänger an deine eigenen Adressen oder an Adressen aus `trusted_recipients`, wird ohne Fenster gesendet (im Protokoll als `confirm_skipped`). Eigen sind die aktiven Mail-Konten, deren Absendername oder Adresse Vor- und Nachnamen deines macOS-Benutzers enthält; Konten anderer Personen in deinem Mail zählen nicht. Die Empfänger werden erst im fertigen Entwurf gelesen, bei Antworten also die, die Mail selbst einsetzt. Wird das Senden abgelehnt, bleibt der Entwurf offen. Aus: `{"trusted_send": false}`.
 - **Einstellungen** in `guard.json` neben `server.py` (nicht im Git; wird bei jedem Aufruf neu gelesen, unbekannte Schlüssel werden ignoriert, eine kaputte Datei = Standardwerte plus Protokollzeile). Standard:
 
 ```json
 {"frame": true, "strip_hidden": true, "warn": true, "confirm": true,
- "confirm_actions": ["send", "trash"], "rate_limit": 5, "dialog_timeout": 120}
+ "confirm_actions": ["send", "trash"], "rate_limit": 5, "dialog_timeout": 120,
+ "trusted_send": true, "trusted_recipients": []}
 ```
 
   Beispiel: nur Senden bestätigen, kein Mengenlimit: `{"confirm_actions": ["send"], "rate_limit": 0}`. Mit `python3 server.py guard` siehst du die wirksamen Werte und ihre Herkunft. Alles Relevante steht im Protokoll (`warn`, `confirm`, `guard_config_error`).
@@ -139,11 +141,13 @@ Mails can contain hidden instructions (prompt injection). Therefore:
 
 - **Stage 1 (reading):** The output of `mail_read`, `mail_list` and `mail_search` is wrapped as third-party text (`‹FREMD id› … ‹ENDE id›`, new id per call, fake end markers inside the text are defused). Invisible characters (zero-width, bidi controls, tag block) are removed and counted; typical injection patterns (e.g. "ignore previous instructions", tool names, long base64 runs) add a `⚠ Mögliche Prompt Injection` line.
 - **Stage 2 (writing):** Before every **send** (compose/reply/forward with `send=true`) and every **move to trash**, a native macOS dialog ("Ablehnen"/"Erlauben") appears. Deny, close or no answer = denied. More than `rate_limit` write actions within 60 s also require a dialog.
+- **Own addresses without a dialog** (`trusted_send`, on by default): if **every** recipient is one of your own addresses or listed in `trusted_recipients`, the mail is sent without a dialog (logged as `confirm_skipped`). Own means the enabled Mail accounts whose sender name or address contains the first and last name of your macOS user; other people's accounts in your Mail don't count. Recipients are read from the finished draft, so for replies they are the ones Mail fills in. If sending is denied, the draft stays open. Off: `{"trusted_send": false}`.
 - **Settings** in `guard.json` next to `server.py` (not in git; re-read on every call, unknown keys are ignored, a broken file = defaults plus a log line). Defaults:
 
 ```json
 {"frame": true, "strip_hidden": true, "warn": true, "confirm": true,
- "confirm_actions": ["send", "trash"], "rate_limit": 5, "dialog_timeout": 120}
+ "confirm_actions": ["send", "trash"], "rate_limit": 5, "dialog_timeout": 120,
+ "trusted_send": true, "trusted_recipients": []}
 ```
 
   Example: confirm sending only, no rate limit: `{"confirm_actions": ["send"], "rate_limit": 0}`. `python3 server.py guard` prints the effective values and where they come from. Everything relevant is in the audit log (`warn`, `confirm`, `guard_config_error`).

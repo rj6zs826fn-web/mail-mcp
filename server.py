@@ -137,7 +137,8 @@ def gate(tool=None):
 # ---------- Schutz vor Prompt Injection (Stufe 1: Rahmen/Warnung, Stufe 2: Bestaetigungsfenster) ----------
 
 GUARD_DEFAULTS = {"frame": True, "strip_hidden": True, "warn": True, "confirm": True,
-                  "confirm_actions": ["send", "trash"], "rate_limit": 5, "dialog_timeout": 120}
+                  "confirm_actions": ["send", "trash"], "rate_limit": 5, "dialog_timeout": 120,
+                  "trusted_send": True, "trusted_recipients": []}
 FOREIGN = {"mail_read", "mail_list", "mail_search"}  # Werkzeuge mit Text von Dritten
 INVISIBLE = re.compile("[​-‏‪-‮⁠-⁤⁦-⁩﻿­\U000e0000-\U000e007f]")
 WARN_PATTERNS = [  # hier erweitern
@@ -207,7 +208,23 @@ def c2(v):
     return v[:200] + "…" if len(v) > 200 else v
 
 
-def guard_confirm(action, text, counts=True):
+def own_addresses(accounts):
+    """Adressen der aktiven Konten, deren Absendername oder Adresse Vor- und Nachnamen des macOS-Nutzers enthaelt."""
+    import pwd
+    names = pwd.getpwuid(os.getuid()).pw_gecos.lower().split()
+    if len(names) < 2:
+        return set()  # ohne Namen kein Konto als eigen werten (sichere Seite)
+    return {e.lower() for a in accounts if a["on"] for e in a["e"]
+            if all(n in (a["n"] + " " + " ".join(a["e"])).lower() for n in (names[0], names[-1]))}
+
+
+def trusted(rcpts, own, g):
+    """Senden ohne Fenster nur, wenn eingeschaltet und JEDER Empfaenger eigen oder freigegeben ist."""
+    ok = own | {str(x).lower() for x in g["trusted_recipients"]}
+    return bool(g["trusted_send"]) and bool(rcpts) and all(r.lower() in ok for r in rcpts)
+
+
+def guard_confirm(action, text, counts=True, trust=False):
     """Vor jeder schreibenden Aktion aufrufen. Dialog, wenn action in confirm_actions oder zu viele Aktionen pro Minute."""
     g = guard_load()[0]
     now = time.time()
@@ -215,7 +232,9 @@ def guard_confirm(action, text, counts=True):
         _writes[:] = [t for t in _writes if now - t < 60] + [now]
     n = len(_writes)
     rate = bool(g["rate_limit"]) and n > g["rate_limit"]
-    listed = action in g["confirm_actions"]
+    listed = action in g["confirm_actions"] and not trust
+    if trust and action in g["confirm_actions"]:
+        log("confirm_skipped", tool=CUR_TOOL, action=action, reason="eigene/freigegebene Empfaenger", target=text[:200])
     if not g["confirm"] or not (listed or rate):
         return
     if not listed:
@@ -687,8 +706,8 @@ def t_compose(a):
         if not (a.get("to") or a.get("cc") or a.get("bcc")) and send:
             raise ToolError("Empfaenger fehlt")
     kind = "Antwort" if a.get("reply_to_id") else "Weiterleitung" if a.get("forward_id") else "Mail"
-    guard_confirm("send" if send else "draft",
-                  f"Mail-MCP: Claude möchte eine {kind} " + ("SENDEN" if send else "als Entwurf anlegen") +
+    guard_confirm("draft",
+                  f"Mail-MCP: Claude möchte eine {kind} " + ("anlegen und SENDEN" if send else "als Entwurf anlegen") +
                   f"\nAn: {c2(', '.join(as_list(a.get('to'))))}\nCc/Bcc: {c2(', '.join(as_list(a.get('cc')) + as_list(a.get('bcc'))))}" +
                   (f"\nOriginal-Mail: {c2(a.get('reply_to_id') or a.get('forward_id'))}" if a.get('reply_to_id') or a.get('forward_id') else "") +
                   f"\nBetreff: {c2(a.get('subject') or '(wie Original)')}\nText: {c2(body[:200])}\nAnhänge: {len(files)}")
@@ -704,9 +723,17 @@ def t_compose(a):
           "P.bcc.forEach(function(x){o.bccRecipients.push(m.BccRecipient({address:x}))});"
           "P.f.forEach(function(f){o.attachments.push(m.Attachment({fileName:Path(f)}))});"
           "o.save();var a=m.extractAddressFrom(o.sender()),A=m.accounts().filter(function(c){return c.emailAddresses().indexOf(a)>=0})[0];"
-          "return JSON.stringify({id:o.id(),s:o.subject(),a:A?A.name():''})"))
+          "return JSON.stringify({id:o.id(),s:o.subject(),a:A?A.name():'',"
+          "r:o.toRecipients().concat(o.ccRecipients(),o.bccRecipients()).map(function(x){return x.address()}),"
+          "k:m.accounts().map(function(c){return {n:c.fullName(),e:c.emailAddresses(),on:c.enabled()}})})"))
     did = draft_check(r["a"], r["s"], body)
-    if send:
+    if send:  # Empfaenger erst jetzt sicher bekannt (bei Antworten setzt Mail sie)
+        try:
+            guard_confirm("send", f"Mail-MCP: Claude möchte eine {kind} SENDEN\nAn: {c2(', '.join(r['r']))}"
+                          f"\nBetreff: {c2(r['s'])}\nText: {c2(body[:200])}\nAnhänge: {len(files)}",
+                          counts=False, trust=trusted(r["r"], own_addresses(r["k"]), guard_load()[0]))
+        except ToolError as e:
+            raise ToolError(f"{e} Der Entwurf bleibt offen (draft:{r['id']}, {did}).")
         jxa(f"m.outgoingMessages.byId({int(r['id'])}).send();")
         return "gesendet"
     return (f"Entwurfsfenster offen und gesichert (draft:{r['id']}, gespeichert als {did}); der Nutzer prueft und sendet selbst. "
@@ -978,8 +1005,10 @@ def selftest():
     finally:
         FLAG, LOG = real, real_log
     # Schutz (Stufe 1 + 2), nie ein echtes Fenster
-    global GUARD, ask_user, structure
-    real_guard, real_ask, real_struct = GUARD, ask_user, structure
+    global GUARD, ask_user, structure, jxa, draft_check
+    real_guard, real_ask, real_struct, real_jxa, real_dc = GUARD, ask_user, structure, jxa, draft_check
+    jxa = lambda *a, **k: '{"id": 1, "s": "S", "a": "k", "r": ["a@b.de"], "k": []}'  # Test fasst Mail nie an
+    draft_check = lambda *a: "k/Drafts/1"
     GUARD = Path(tempfile.mkdtemp()) / "guard.json"
     FLAG, LOG = Path(tempfile.mkdtemp()) / "flag", Path(tempfile.mkdtemp()) / "mail.log"
     try:
@@ -1013,7 +1042,23 @@ def selftest():
             guard_confirm("flag", "x")
         assert len(asked) == n + 1 and asked[-1].startswith("Viele Aktionen in kurzer Zeit (3/min)")
         GUARD.write_text('{"confirm": false}'); guard_confirm("send", "x"); assert len(asked) == n + 1
+        GUARD.unlink(); _writes.clear(); n = len(asked)
+        acc = [{"n": "Max Muster", "e": ["max@a.de"], "on": True}, {"n": "x", "e": ["max.muster@b.de"], "on": True},
+               {"n": "Erika", "e": ["erika@c.de"], "on": True}, {"n": "Max Muster", "e": ["alt@d.de"], "on": False}]
+        import pwd; real_pw = pwd.getpwuid
+        pwd.getpwuid = lambda u: type("P", (), {"pw_gecos": "Max Muster"})()
+        try:
+            own = own_addresses(acc)
+        finally:
+            pwd.getpwuid = real_pw
+        assert own == {"max@a.de", "max.muster@b.de"}, own
+        g = guard_load()[0]
+        assert trusted(["MAX@a.de"], own, g) and not trusted(["max@a.de", "erika@c.de"], own, g) and not trusted([], own, g)
+        assert trusted(["x@y.de"], own, {**g, "trusted_recipients": ["X@y.de"]}) and not trusted(["max@a.de"], own, {**g, "trusted_send": False})
+        guard_confirm("send", "x", trust=True); assert len(asked) == n  # eigene Empfaenger: kein Fenster
+        guard_confirm("send", "x"); assert len(asked) == n + 1
     finally:
+        jxa, draft_check = real_jxa, real_dc
         GUARD, ask_user, structure, FLAG, LOG, screen_locked = real_guard, real_ask, real_struct, real, real_log, real_lock
         _writes.clear()
     global START_MTIME, RESTART

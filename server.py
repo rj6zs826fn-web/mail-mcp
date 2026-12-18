@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import quote, unquote, urlparse
 
 HERE = Path(__file__).resolve().parent
+START_MTIME, RESTART = Path(__file__).stat().st_mtime, False  # Selbst-Neustart, wenn server.py neuer ist als der laufende Prozess
 FLAG = HERE / ".enabled_until"
 GUARD = HERE / "guard.json"
 LOG = Path.home() / "Library/Logs/mac-mcp/mail.log"
@@ -876,7 +877,14 @@ def handle(msg):
     elif m == "tools/list":
         r = {"tools": [{"name": n, "description": d, "inputSchema": s} for n, (_, d, s) in TOOLS.items()]}
     elif m == "tools/call":
+        global RESTART
         p = msg.get("params", {})
+        try:
+            RESTART = RESTART or Path(__file__).stat().st_mtime != START_MTIME
+        except OSError:
+            pass
+        if RESTART:
+            return {"jsonrpc": "2.0", "id": mid, "result": {"content": [{"type": "text", "text": "Fehler: Der Mail-MCP wurde aktualisiert und startet neu. Bitte denselben Aufruf einfach wiederholen."}], "isError": True}}
         fn = TOOLS.get(p.get("name"), (None,))[0]
         try:
             if not fn:
@@ -901,6 +909,8 @@ def serve():
         if resp:
             sys.stdout.write(json.dumps(resp) + "\n")
             sys.stdout.flush()
+        if RESTART:
+            sys.exit(0)  # Client startet den Server mit dem neuen Code neu
 
 
 def selftest():
@@ -1006,6 +1016,13 @@ def selftest():
     finally:
         GUARD, ask_user, structure, FLAG, LOG, screen_locked = real_guard, real_ask, real_struct, real, real_log, real_lock
         _writes.clear()
+    global START_MTIME, RESTART
+    real_mt, START_MTIME = START_MTIME, 0
+    try:
+        r = handle({"jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": {"name": "mail_list", "arguments": {}}})
+        assert r["result"]["isError"] and "aktualisiert" in r["result"]["content"][0]["text"] and RESTART
+    finally:
+        START_MTIME, RESTART = real_mt, False
     assert osa("function run(){return 6*7}") == "42"  # Swift-Helfer laeuft
     print("selftest ok" + (" (SQLite-Index aktiv)" if db() else " (JXA, kein Zugriff auf den SQLite-Index)"))
 

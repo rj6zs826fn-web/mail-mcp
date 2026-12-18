@@ -111,7 +111,7 @@ Gemessen auf einem MacBook Air M4 mit macOS 27, 9 Konten, ~10.000 Mails, über A
 - Nach `move`/`trash` bekommt die Mail eine neue id.
 - Postfächer deaktivierter Konten fehlen im gemeinsamen Posteingang.
 - Nach `move`/`trash` kann die Liste kurz veraltet sein, bis Mail mit dem Server synchronisiert hat (bei IMAP auch kurz doppelte Einträge).
-- Neue Mails: Mail 16 setzt per Skript gesetzten Text in einen Zitat-Block (`<blockquote type=cite>`), die reine Textfassung zeigt ihn als `> Text`. Das passiert in jeder Variante (Konstruktor, nachträglich, mit/ohne Signatur, AppleScript-Absatz) und ist per Skript nicht zu beheben; ein `mailto:`-Fenster liefert sauberen Text, ist aber nicht skriptbar (kein Senden).
+- Text, den ein Skript direkt setzt, packt Mail 16 in einen Zitat-Block (`<blockquote type=cite>`). Darum fügt `mail_compose` den Text wie getippt ein (siehe „Antworten wie von Hand“); Mail kommt dafür kurz nach vorn.
 - Die Suche über alle Postfächer merkt sich gelesen/markiert 30 s; Änderungen von außen (nicht über `mail_action`, nicht ändernd die Ungelesen-Zahl) erscheinen bis dahin evtl. verzögert.
 
 ### Lizenz
@@ -222,7 +222,7 @@ Measured on a MacBook Air M4 with macOS 27, 9 accounts, ~10,000 mails, via Apple
 - After `move`/`trash` the mail gets a new id.
 - Mailboxes of disabled accounts are missing from the combined inbox.
 - After `move`/`trash` the list can be briefly out of date until Mail has synced with the server (with IMAP, briefly duplicate entries too).
-- New mails: Mail 16 puts text set by script into a quote block (`<blockquote type=cite>`); the plain-text version shows it as `> text`. This happens in every variant (constructor, afterwards, with/without signature, AppleScript paragraph) and can't be fixed by script; a `mailto:` window gives clean text but can't be scripted (no sending).
+- Mail 16 puts text set directly by script into a quote block (`<blockquote type=cite>`). That is why `mail_compose` inserts the text as if typed (see "Replies like hand-written ones"); Mail briefly comes to the front for it.
 - The search across all mailboxes remembers read/flagged state for 30 s; changes from outside (not via `mail_action`, not changing the unread count) may show up with a delay until then.
 
 ### License

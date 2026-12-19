@@ -737,10 +737,12 @@ PASTE_JS = ("ObjC.import('AppKit');ObjC.import('CoreGraphics');"
             "for(i=0;i<it.count;i++){var y=it.objectAtIndex(i),ty=y.types,e=[];for(j=0;j<ty.count;j++){var k=ty.objectAtIndex(j);e.push([k,y.dataForType(k)])}old.push(e)}"
             "pb.clearContents;pb.setStringForType($(t),$.NSPasteboardTypeString);"
             "var pid=$.NSRunningApplication.runningApplicationsWithBundleIdentifier('com.apple.mail').firstObject.processIdentifier;"
-            "[true,false].forEach(function(dn){var e=$.CGEventCreateKeyboardEvent(null,9,dn);$.CGEventSetFlags(e,$.kCGEventFlagMaskCommand);$.CGEventPostToPid(pid,e)});"
+            "if(H){var mb=Application('System Events').processes.byName('Mail').menuBars[0].menuBarItems().filter(function(i){return ['Bearbeiten','Edit'].indexOf(i.name())>=0})[0];"
+            "mb.menus[0].menuItems().filter(function(i){return ['Einsetzen','Paste'].indexOf(i.name())>=0})[0].click()}"  # Mail unsichtbar (anderer Space): Cmd-V erreicht Mail nicht, Menue schon
+            "else [true,false].forEach(function(dn){var e=$.CGEventCreateKeyboardEvent(null,9,dn);$.CGEventSetFlags(e,$.kCGEventFlagMaskCommand);$.CGEventPostToPid(pid,e)});"
             "delay(1);pb.clearContents;var a=$.NSMutableArray.array;"
             "old.forEach(function(e){var n=$.NSPasteboardItem.alloc.init;e.forEach(function(p){n.setDataForType(p[1],p[0])});a.addObject(n)});"
-            "if(old.length)pb.writeObjects(a)}var x;")
+            "if(old.length)pb.writeObjects(a)}var x,H=false;")
 
 
 def t_compose(a):
@@ -775,18 +777,21 @@ def t_compose(a):
     # Text nie per content setzen: Mail packt per Skript gesetzten Text in einen versteckten Zitatblock (iPhone: alles lila).
     # Stattdessen wie von Hand einfuegen; Zitat, Antwortkopf, Verlauf und Signatur erzeugt Mail selbst.
     r = json.loads(jxa("var P=" + p + ";" + PASTE_JS + o +
-          "if(P.s)o.subject=P.s;delay(1.5);"  # Fenster aufbauen lassen
-          "if(!x&&P.b){var w=Application('System Events').processes.byName('Mail').windows[0];"  # neue Mail: Cursor steht im An-Feld
-          "if(w.name()!=o.subject())throw new Error('Entwurfsfenster nicht vorne');w.groups[0].groups[0].scrollAreas[0].uiElements[0].focused=true;delay(0.3)}"
-          "if(P.b)paste(P.b);"
-          "P.to.forEach(function(x){o.toRecipients.push(m.ToRecipient({address:x}))});"
+          "try{if(P.s)o.subject=P.s;delay(1.5);"  # Fenster aufbauen lassen
+          "if(!x&&P.b){var W=Application('System Events').processes.byName('Mail').windows;"  # neue Mail: Cursor steht im An-Feld
+          "if(W.length){var w=W[0];if(w.name()!=o.subject())throw new Error('Entwurfsfenster nicht vorne');w.groups[0].groups[0].scrollAreas[0].uiElements[0].focused=true;delay(0.3)}"
+          # Mail auf anderem Space/im Vollbild: System Events sieht 0 Fenster. Dann Empfaenger zuerst (setzt den Cursor in den Text), Einsetzen per Menue
+          "else{if(!P.to.length&&!P.cc.length&&!P.bcc.length)throw new Error('Mail ist auf einem anderen Space: ohne Empfaenger kein Text moeglich');H=true}}"
+          "function R(){P.to.forEach(function(x){o.toRecipients.push(m.ToRecipient({address:x}))});"
           "P.cc.forEach(function(x){o.ccRecipients.push(m.CcRecipient({address:x}))});"
-          "P.bcc.forEach(function(x){o.bccRecipients.push(m.BccRecipient({address:x}))});"
+          "P.bcc.forEach(function(x){o.bccRecipients.push(m.BccRecipient({address:x}))})}"
+          "if(H){R();delay(0.5)}if(P.b)paste(P.b);if(!H)R();"
           "P.f.forEach(function(f){o.attachments.push(m.Attachment({fileName:Path(f)}))});"
           "o.save();var a=m.extractAddressFrom(o.sender()),A=m.accounts().filter(function(c){return c.emailAddresses().indexOf(a)>=0})[0];"
           "return JSON.stringify({id:o.id(),s:o.subject(),a:A?A.name():'',"
           "r:o.toRecipients().concat(o.ccRecipients(),o.bccRecipients()).map(function(x){return x.address()}),"
-          "k:m.accounts().map(function(c){return {n:c.fullName(),e:c.emailAddresses(),on:c.enabled()}})})"))
+          "k:m.accounts().map(function(c){return {n:c.fullName(),e:c.emailAddresses(),on:c.enabled()}})})"
+          "}catch(e){try{o.delete()}catch(_){}throw e}"))  # Fehler nach dem Anlegen: Entwurfsfenster nicht als Leiche offen lassen
     did = draft_check(r["a"], r["s"], body)
     if send:  # Empfaenger erst jetzt sicher bekannt (bei Antworten setzt Mail sie)
         try:

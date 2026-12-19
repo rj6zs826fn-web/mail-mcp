@@ -93,6 +93,20 @@ Beispiel für `mail_batch`:
 ]}
 ```
 
+### Auf eine Mail warten
+
+Ein MCP-Server kann Claude nicht von selbst wecken. Deshalb gibt es einen Befehl, der blockiert, bis eine neue passende Mail im Eingang liegt. Claude startet ihn im Hintergrund (Bash `run_in_background` oder Monitor) und wird geweckt, sobald er etwas ausgibt:
+
+```bash
+python3 ~/mcp/mail/server.py wait --from rechnung@ --subject Mai --timeout 120
+```
+
+- Optionen: `--from`, `--subject` (Teilstring, Groß/Klein egal; beide leer = jede neue Mail), `--account`, `--timeout` Minuten (Standard 60, max. 1440), `--interval` Sekunden (Standard 30, min. 5).
+- Zählt nur Mails, die nach dem Start eingehen. Bei Treffer: eine Zeile je Mail (id, Datum, Absender, Betreff, als Fremdinhalt eingerahmt), Exit 0. Claude prüft sie dann mit `mail_read`.
+- Exit 1: Zeitlimit. Exit 2: Schalter aus oder abgelaufen (Meldung mit dem Einschalt-Befehl; er schaltet nie selbst ein). Exit 3: Mail nicht erreichbar.
+- Nur lesend: nichts wird gelesen markiert, kein Bestätigungsfenster. Das Protokoll hält Start, Treffer und Ende fest, ohne Mailinhalte.
+- Abfrage über den SQLite-Index (wenige ms), sonst JXA auf die Eingänge. Das klappt nur dort, wo Hintergrundbefehle laufen (Claude Code), nicht in einem reinen Chat.
+
 ### Leistung
 Gemessen auf einem MacBook Air M4 mit macOS 27, 9 Konten, ~10.000 Mails, über Apple Events.
 
@@ -205,6 +219,20 @@ Example for `mail_batch`:
   {"tool": "action", "args": {"ids": ["iCloud/INBOX/12345"], "action": "mark_read"}}
 ]}
 ```
+
+### Waiting for an email
+
+An MCP server cannot wake Claude by itself. So there is a command that blocks until a new matching mail lands in the inbox. Claude starts it in the background (Bash `run_in_background` or Monitor) and is woken as soon as it prints something:
+
+```bash
+python3 ~/mcp/mail/server.py wait --from invoices@ --subject May --timeout 120
+```
+
+- Options: `--from`, `--subject` (substring, case-insensitive; both empty = any new mail), `--account`, `--timeout` minutes (default 60, max 1440), `--interval` seconds (default 30, min 5).
+- Only counts mails arriving after the start. On a match it prints one line per mail (id, date, sender, subject, framed as third-party content) and exits 0; Claude then checks it with `mail_read`.
+- Exit 1: timeout. Exit 2: switch off or expired (message with the command to turn it on; it never switches on by itself). Exit 3: Mail unreachable.
+- Read-only: nothing is marked read, no confirmation dialog. The log records start, hit and end, never mail contents.
+- Polls via the SQLite index (a few ms), otherwise JXA on the inboxes. Works only where background commands run (Claude Code), not in a plain chat.
 
 ### Performance
 Measured on a MacBook Air M4 with macOS 27, 9 accounts, ~10,000 mails, via Apple Events.
